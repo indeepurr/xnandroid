@@ -10,6 +10,7 @@ extends Node3D
 @onready var BTN_extrasModel : Button = $UI/HBox/Footer/FooterOptions/BTN_extrasModel
 @onready var BTN_lightOn : CheckBox = $UI/HBox/Center/VBoxContainer/LightsPopup/PanelContainer2/VBoxContainer3/VBoxContainer2/CenterContainer/BTN_LightOn
 @onready var BTN_boneMode : Button = $UI/HBox/Center/CenterContainer/VBoxContainer/HBoxContainer2/BTN_BoneMode
+@onready var BTN_boneGlobal : Button = $UI/HBox/Center/CenterContainer/VBoxContainer/HBoxContainer2/BTN_BoneGlobal
 @onready var BTN_boneAxisX : Button = $UI/HBox/Center/CenterContainer/VBoxContainer/HBoxContainer/BTN_BoneAxis_X
 @onready var BTN_boneAxisY : Button = $UI/HBox/Center/CenterContainer/VBoxContainer/HBoxContainer/BTN_BoneAxis_Y
 @onready var BTN_boneAxisZ : Button = $UI/HBox/Center/CenterContainer/VBoxContainer/HBoxContainer/BTN_BoneAxis_Z
@@ -18,11 +19,13 @@ extends Node3D
 @onready var BTN_boneRedo : Button = $UI/HBox/Center/CenterContainer/VBoxContainer/BTN_BoneRedo
 @onready var BTN_boneShow : Button = $UI/HBox/Center/CenterContainer2/VBoxContainer/BTN_BoneShow
 @onready var BTN_boneReset : Button = $UI/HBox/Center/CenterContainer2/VBoxContainer/BTN_BoneReset
+@onready var BTN_sceneStuff : Button = $UI/HBox/Footer/FooterOptions/BTN_sceneSettings
 
 # Popups
 @onready var POPUP_extrasPop : Control = $UI/HBox/Center/VBoxContainer/ExtraPopup
 @onready var POPUP_extrasParts : VBoxContainer = $UI/HBox/Center/VBoxContainer/ExtraPopup/PanelContainer/ScrollContainer/extraParts
 @onready var POPUP_lightsPop : Control = $UI/HBox/Center/VBoxContainer/LightsPopup
+@onready var POPUP_scenePop : Control = $UI/HBox/Center/VBoxContainer/ScenePopup
 
 # Labels
 @onready var TXT_BoneName : RichTextLabel = $UI/HBox/TXT_BoneName
@@ -43,6 +46,7 @@ extends Node3D
 @onready var POSE_Controller:PoseController = $UI/PoseController
 @onready var SCENE_Manager:SceneManager = $SceneManager
 @onready var UI_BoneMarkers:BoneMarkers = $UI/BoneMarkers
+@onready var REF_panelEntry : Container = $UI/HBox/Center/VBoxContainer/ScenePopup/PanelContainer/VBoxContainer/ScrollContainer/VBoxContainer/panelEntry
 
 # Variables
 const MODE_ICONS := [preload("res://assets/rotate.png"), preload("res://assets/move.png"), preload("res://assets/scale.png")]  # indexed by PoseController.Mode
@@ -133,7 +137,6 @@ static func _fmt(x: float) -> String:
 
 # -----------------| CUSTOM FUNCTIONS |-----------------
 func _setup_ui():
-	
 	## Buttons
 	BTN_loadModel.pressed.connect(func(): _open_picker(OS.get_name() == "Android"))
 	
@@ -146,6 +149,7 @@ func _setup_ui():
 			POSE_Controller.reset_bone(UI_BoneMarkers.active)
 	)
 	
+	BTN_sceneStuff.pressed.connect(func(): POPUP_scenePop.visible = not POPUP_scenePop.visible)
 	BTN_extrasModel.pressed.connect(func(): POPUP_extrasPop.visible = not POPUP_extrasPop.visible)
 	BTN_sceneLights.pressed.connect(func(): POPUP_lightsPop.visible = not POPUP_lightsPop.visible)
 	
@@ -159,6 +163,10 @@ func _setup_ui():
 	_refresh_model_ui()
 	
 	## Bone tools (phone)
+	BTN_boneGlobal.pressed.connect(func():
+		POSE_Controller.global_mode = not POSE_Controller.global_mode
+		BTN_boneGlobal.text = "G" if POSE_Controller.global_mode else "L"
+	)
 	BTN_boneMode.pressed.connect(func():
 		POSE_Controller.touch_mode = ((POSE_Controller.touch_mode + 1) % MODE_ICONS.size()) as PoseController.Mode
 		_sync_bone_mode()
@@ -282,12 +290,12 @@ func _build_model(data: Dictionary, tex_root: String) -> ModelEntry:
 		material.normal_enabled = false
 		material.cull_mode = BaseMaterial3D.CULL_BACK
 		material.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_OPAQUE_ONLY
-		material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 		material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
-		material.roughness = .85
+		material.roughness = .7
 		
 		for idx in range( mesh["textures"].size() ):
-			if idx > 0:
+			if idx > 1:
 				break
 			
 			var tex_path := _texture_path(tex_root, mesh["textures"][idx]["file"])
@@ -306,9 +314,9 @@ func _build_model(data: Dictionary, tex_root: String) -> ModelEntry:
 					material.alpha_scissor_threshold = .3
 					
 					material.render_priority = 1
-			#else:
-				#material.normal_enabled = true
-				#material.normal_texture = tex
+			else:
+				material.normal_enabled = true
+				material.normal_texture = tex
 		
 		mesh_inst.material_override = material
 		
@@ -396,7 +404,7 @@ func _rebuild_parts_popup() -> void:
 		var mesh_inst: MeshInstance3D = child
 		var checkPart = CheckButton.new()
 		checkPart.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		checkPart.add_theme_font_size_override("font_size", 13)
+		checkPart.add_theme_font_size_override("font_size", 17)
 		checkPart.mouse_filter = Control.MOUSE_FILTER_PASS
 		checkPart.text = str(mesh_inst.get_meta("part_name", mesh_inst.name))
 		checkPart.button_pressed = mesh_inst.visible
@@ -410,8 +418,10 @@ func _refresh_model_ui() -> void:
 	BTN_sceneModels.disabled = not has
 	BTN_sceneModels.text = _short(_active.name) if has else "No models loaded"
 	BTN_sceneLights.disabled = not has
+	BTN_sceneStuff.disabled = not has
 	BTN_extrasModel.disabled = not has
 	BTN_boneMode.disabled = not has
+	BTN_boneGlobal.disabled = not has
 	for btn in _axis_buttons:
 		btn.disabled = not has
 	BTN_boneMirror.disabled = not has
