@@ -16,6 +16,8 @@
 [ext_resource type="Texture2D" uid="uid://b7rud5fkvybv2" path="res://assets/model.png" id="7_sc1dx"]
 [ext_resource type="Texture2D" uid="uid://beye1fkcrul4a" path="res://assets/mirror.png" id="8_c6i3y"]
 [ext_resource type="Texture2D" uid="uid://bm0k6eunr8ao5" path="res://assets/undo.png" id="9_c2ibq"]
+[ext_resource type="Texture2D" uid="uid://p3n8uvclk0fd" path="res://assets/load.png" id="9_devvj"]
+[ext_resource type="Texture2D" uid="uid://coagy0l62a33a" path="res://assets/save.png" id="10_3b0ty"]
 [ext_resource type="Texture2D" uid="uid://costijy5skmsx" path="res://assets/redo.png" id="10_j4qnp"]
 [ext_resource type="Texture2D" uid="uid://c5h5lhh8dhp7d" path="res://assets/bones.png" id="11_fpfj3"]
 [ext_resource type="Texture2D" uid="uid://cifgqakn8e8wx" path="res://assets/reset.png" id="14_5tuhn"]
@@ -237,7 +239,22 @@ mouse_filter = 0
 layout_mode = 2
 alignment = 1
 
-[node name="BTN_panelAdd" type="Button" parent="UI/HBox/Center/VBoxContainer/ScenePopup/PanelContainer/VBoxContainer/HBoxContainer" unique_id=1329281046]
+[node name="BTN_panelLoad" type="Button" parent="UI/HBox/Center/VBoxContainer/ScenePopup/PanelContainer/VBoxContainer/HBoxContainer" unique_id=1329281046]
+custom_minimum_size = Vector2(0, 4.14)
+layout_mode = 2
+theme_override_constants/icon_max_width = 20
+text = "Load"
+icon = ExtResource("9_devvj")
+
+[node name="BTN_panelSave" type="Button" parent="UI/HBox/Center/VBoxContainer/ScenePopup/PanelContainer/VBoxContainer/HBoxContainer" unique_id=937133550]
+custom_minimum_size = Vector2(0, 4.14)
+layout_mode = 2
+theme_override_constants/icon_max_width = 20
+disabled = true
+text = "Save"
+icon = ExtResource("10_3b0ty")
+
+[node name="BTN_panelAdd" type="Button" parent="UI/HBox/Center/VBoxContainer/ScenePopup/PanelContainer/VBoxContainer/HBoxContainer" unique_id=721172299]
 custom_minimum_size = Vector2(0, 4.14)
 layout_mode = 2
 theme_override_constants/icon_max_width = 20
