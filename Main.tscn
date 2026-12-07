@@ -16,7 +16,6 @@
 [ext_resource type="Texture2D" uid="uid://b7rud5fkvybv2" path="res://assets/model.png" id="7_sc1dx"]
 [ext_resource type="Texture2D" uid="uid://beye1fkcrul4a" path="res://assets/mirror.png" id="8_c6i3y"]
 [ext_resource type="Texture2D" uid="uid://bm0k6eunr8ao5" path="res://assets/undo.png" id="9_c2ibq"]
-[ext_resource type="Texture2D" uid="uid://c5dpdhkcg8o48" path="res://assets/0fd694194c2fae37aabca4138eb61769.jpg" id="10_2gh4u"]
 [ext_resource type="Texture2D" uid="uid://costijy5skmsx" path="res://assets/redo.png" id="10_j4qnp"]
 [ext_resource type="Texture2D" uid="uid://c5h5lhh8dhp7d" path="res://assets/bones.png" id="11_fpfj3"]
 [ext_resource type="Texture2D" uid="uid://cifgqakn8e8wx" path="res://assets/reset.png" id="14_5tuhn"]
@@ -283,7 +282,6 @@ offset_transform_enabled = true
 offset_transform_scale = Vector2(0.95, 0.95)
 mouse_default_cursor_shape = 2
 toggle_mode = true
-texture_normal = ExtResource("10_2gh4u")
 stretch_mode = 0
 
 [node name="panelName" type="Label" parent="UI/HBox/Center/VBoxContainer/ScenePopup/PanelContainer/VBoxContainer/ScrollContainer/VBoxContainer/panelEntry" unique_id=664077967]
@@ -471,7 +469,6 @@ layout_mode = 2
 size_flags_vertical = 3
 
 [node name="CenterContainer" type="CenterContainer" parent="UI/HBox/Center" unique_id=92476385]
-visible = false
 custom_maximum_size = Vector2(53, -1)
 layout_mode = 1
 anchors_preset = 2
@@ -570,7 +567,6 @@ icon = ExtResource("10_j4qnp")
 icon_alignment = 1
 
 [node name="CenterContainer2" type="CenterContainer" parent="UI/HBox/Center" unique_id=1472790766]
-visible = false
 layout_mode = 1
 anchors_preset = 3
 anchor_left = 1.0

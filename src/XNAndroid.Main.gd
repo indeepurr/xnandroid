@@ -10,10 +10,10 @@ extends Node3D
 @onready var BTN_extrasModel : Button = $UI/HBox/Footer/FooterOptions/BTN_extrasModel
 @onready var BTN_lightOn : CheckBox = $UI/HBox/Center/VBoxContainer/LightsPopup/PanelContainer2/VBoxContainer3/VBoxContainer2/CenterContainer/BTN_LightOn
 @onready var BTN_boneMode : Button = $UI/HBox/Center/CenterContainer/VBoxContainer/HBoxContainer2/BTN_BoneMode
-@onready var BTN_boneGlobal : Button = $UI/HBox/Center/CenterContainer/VBoxContainer/HBoxContainer2/BTN_BoneGlobal
 @onready var BTN_boneAxisX : Button = $UI/HBox/Center/CenterContainer/VBoxContainer/HBoxContainer/BTN_BoneAxis_X
 @onready var BTN_boneAxisY : Button = $UI/HBox/Center/CenterContainer/VBoxContainer/HBoxContainer/BTN_BoneAxis_Y
 @onready var BTN_boneAxisZ : Button = $UI/HBox/Center/CenterContainer/VBoxContainer/HBoxContainer/BTN_BoneAxis_Z
+@onready var BTN_boneGlobal : Button = $UI/HBox/Center/CenterContainer/VBoxContainer/HBoxContainer2/BTN_BoneGlobal
 @onready var BTN_boneMirror : Button = $UI/HBox/Center/CenterContainer/VBoxContainer/BTN_BoneMirror
 @onready var BTN_boneUndo : Button = $UI/HBox/Center/CenterContainer/VBoxContainer/BTN_BoneUndo
 @onready var BTN_boneRedo : Button = $UI/HBox/Center/CenterContainer/VBoxContainer/BTN_BoneRedo
@@ -60,6 +60,7 @@ var _axis_mouse: int = -1  # axis held by a real mouse press
 const MODEL_ICON := preload("res://assets/model.png")
 const MAX_MODELS := 2  ## how many models can be in the scene at once (2 while testing; raise it freely)
 const LOG_PERF := true  ## prints object / memory / render stats after every add and remove, see _log_perf()
+const TRUST_GROUP_ALPHA := true  ## transparency follows the mesh's render group; false = any image with transparent pixels becomes cut-out (old behaviour)
 
 ## Everything that belongs to ONE model in the scene.
 class ModelEntry extends RefCounted:
@@ -177,6 +178,8 @@ func _setup_ui():
 	POSE_Controller.history_changed.connect(_refresh_history_buttons)
 	POSE_Controller.bone_changed.connect(func(_i): _refresh_transform_label())
 	POSE_Controller.mode_changed.connect(func(_m): _refresh_transform_label())
+	POSE_Controller.global_mode_changed.connect(_sync_global_button)  # keeps it in sync with the G key
+	_sync_global_button(POSE_Controller.global_mode)
 	BTN_boneMirror.toggle_mode = true
 	BTN_boneMirror.toggled.connect(func(on: bool): POSE_Controller.mirror_mode = on)
 	POSE_Controller.mirror_mode_changed.connect(func(on: bool): BTN_boneMirror.set_pressed_no_signal(on))  # keeps it in sync with the M key
@@ -282,41 +285,50 @@ func _build_model(data: Dictionary, tex_root: String) -> ModelEntry:
 		var mesh_inst := MeshInstance3D.new()
 		mesh_inst.name = mesh["name"]
 		mesh_inst.set_meta("part_name", mesh["name"])  # the node name can get sanitized / renamed; the UI shows this
+		# What each of the part's textures is depends on its render group (the number at the start of the mesh
+		# name). The 2nd slot is only a normal map in some groups; in others it's a lightmap, specular, etc.
+		var group := RenderGroups.group_of(mesh["name"])
+		var known := RenderGroups.is_known(group)
+		var diffuse := _mesh_texture(mesh, RenderGroups.slot_index(group, RenderGroups.Slot.DIFFUSE) if known else 0, tex_root, textures)
+		var normal: Texture2D = null
+		if known:
+			normal = _mesh_texture(mesh, RenderGroups.slot_index(group, RenderGroups.Slot.NORMAL), tex_root, textures)
+		
+		var arrays: Array = mesh["arrays"]
+		if normal != null and not _ensure_tangents(arrays):
+			normal = null  # can't light it correctly without tangents, so leave the normal map off
+		
 		var mesh_arr := ArrayMesh.new()
-		mesh_arr.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mesh["arrays"])
+		mesh_arr.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		mesh_inst.mesh = mesh_arr
 		
 		var material := StandardMaterial3D.new()
 		material.normal_enabled = false
 		material.cull_mode = BaseMaterial3D.CULL_BACK
 		material.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_OPAQUE_ONLY
-		material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
 		material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 		material.roughness = .7
+		if known:
+			match RenderGroups.shading(group):
+				RenderGroups.Shading.UNLIT:
+					material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				RenderGroups.Shading.VERTEX:
+					material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
 		
-		for idx in range( mesh["textures"].size() ):
-			if idx > 1:
-				break
-			
-			var tex_path := _texture_path(tex_root, mesh["textures"][idx]["file"])
-			var tex := XPSParser.load_texture(tex_path, textures)
-			
-			if tex == null:
-				print("texture not found: ", tex_path)
-				continue
-			
-			if idx == 0:
-				material.albedo_texture = tex
-				
-				if tex.get_meta("has_alpha", false):
-					material.cull_mode = BaseMaterial3D.CULL_DISABLED
-					material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-					material.alpha_scissor_threshold = .3
-					
-					material.render_priority = 1
-			else:
-				material.normal_enabled = true
-				material.normal_texture = tex
+		if diffuse != null:
+			material.albedo_texture = diffuse
+			# XPS decides transparency by render group, not by whether the image happens to have an alpha channel.
+			var cutout: bool = RenderGroups.uses_alpha(group) if (known and TRUST_GROUP_ALPHA) else diffuse.get_meta("has_alpha", false)
+			if cutout:
+				material.cull_mode = BaseMaterial3D.CULL_DISABLED
+				material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+				material.alpha_scissor_threshold = .3
+				material.render_priority = 1
+		
+		if normal != null:
+			material.normal_enabled = true
+			material.normal_texture = normal
 		
 		mesh_inst.material_override = material
 		
@@ -325,6 +337,45 @@ func _build_model(data: Dictionary, tex_root: String) -> ModelEntry:
 		mesh_inst.skeleton = NodePath("../Armature")
 	
 	return entry
+
+## Texture number `idx` of a mesh's texture list (already cached / downscaled by the parser), or null.
+func _mesh_texture(mesh: Dictionary, idx: int, tex_root: String, cache: Dictionary) -> Texture2D:
+	var list: Array = mesh["textures"]
+	if idx < 0 or idx >= list.size():
+		return null
+	var tex_path := _texture_path(tex_root, list[idx]["file"])
+	var tex := XPSParser.load_texture(tex_path, cache)
+	if tex == null:
+		print("texture not found: ", tex_path)
+	return tex
+
+## Normal maps need tangents, and newer XPS files don't store them. SurfaceTool (mikktspace) makes them from
+## positions, normals, UVs and indices; the vertex order stays the same, so they drop into the same arrays.
+## Returns false if they couldn't be made.
+func _ensure_tangents(arrays: Array) -> bool:
+	var have = arrays[Mesh.ARRAY_TANGENT]
+	if have != null and not (have as PackedFloat32Array).is_empty():
+		return true
+	var verts = arrays[Mesh.ARRAY_VERTEX]
+	if verts == null or arrays[Mesh.ARRAY_NORMAL] == null or arrays[Mesh.ARRAY_TEX_UV] == null:
+		return false
+	var started := Time.get_ticks_msec()
+	var basic := []
+	basic.resize(Mesh.ARRAY_MAX)
+	basic[Mesh.ARRAY_VERTEX] = verts
+	basic[Mesh.ARRAY_NORMAL] = arrays[Mesh.ARRAY_NORMAL]
+	basic[Mesh.ARRAY_TEX_UV] = arrays[Mesh.ARRAY_TEX_UV]
+	basic[Mesh.ARRAY_INDEX] = arrays[Mesh.ARRAY_INDEX]
+	var st := SurfaceTool.new()
+	st.create_from_arrays(basic)
+	st.generate_tangents()
+	var made = st.commit_to_arrays()[Mesh.ARRAY_TANGENT]
+	if made == null or (made as PackedFloat32Array).size() != (verts as PackedVector3Array).size() * 4:
+		return false
+	arrays[Mesh.ARRAY_TANGENT] = made
+	if LOG_PERF:
+		print("[tangents] generated for %d vertices in %d ms" % [(verts as PackedVector3Array).size(), Time.get_ticks_msec() - started])
+	return true
 
 ## New models go beside the ones already there instead of spawning on top of them.
 func _place_model(entry: ModelEntry) -> void:
@@ -411,6 +462,10 @@ func _rebuild_parts_popup() -> void:
 		checkPart.pressed.connect(func(): mesh_inst.visible = checkPart.button_pressed)
 		POPUP_extrasParts.add_child(checkPart)
 
+## "L" = local axes, "G" = global (scene) axes.
+func _sync_global_button(is_global: bool) -> void:
+	BTN_boneGlobal.text = "G" if is_global else "L"
+
 func _refresh_model_ui() -> void:
 	var has := _active != null
 	BTN_loadModel.disabled = _models.size() >= MAX_MODELS
@@ -421,9 +476,9 @@ func _refresh_model_ui() -> void:
 	BTN_sceneStuff.disabled = not has
 	BTN_extrasModel.disabled = not has
 	BTN_boneMode.disabled = not has
-	BTN_boneGlobal.disabled = not has
 	for btn in _axis_buttons:
 		btn.disabled = not has
+	BTN_boneGlobal.disabled = not has
 	BTN_boneMirror.disabled = not has
 	BTN_boneShow.disabled = not has
 	BTN_boneReset.disabled = not has
