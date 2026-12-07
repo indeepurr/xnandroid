@@ -20,6 +20,9 @@ extends Node3D
 @onready var BTN_boneShow : Button = $UI/HBox/Center/CenterContainer2/VBoxContainer/BTN_BoneShow
 @onready var BTN_boneReset : Button = $UI/HBox/Center/CenterContainer2/VBoxContainer/BTN_BoneReset
 @onready var BTN_sceneStuff : Button = $UI/HBox/Footer/FooterOptions/BTN_sceneSettings
+@onready var BTN_panelAdd : Button = $UI/HBox/Center/VBoxContainer/ScenePopup/PanelContainer/VBoxContainer/HBoxContainer/BTN_panelAdd
+@onready var BTN_panelRemove : Button = $UI/HBox/Center/VBoxContainer/ScenePopup/PanelContainer/VBoxContainer/HBoxContainer/BTN_panelRemove
+@onready var BTN_panelUpdate : Button = $UI/HBox/Center/VBoxContainer/ScenePopup/PanelContainer/VBoxContainer/HBoxContainer/BTN_panelUpdate
 
 # Popups
 @onready var POPUP_extrasPop : Control = $UI/HBox/Center/VBoxContainer/ExtraPopup
