@@ -23,6 +23,8 @@ extends Node3D
 @onready var BTN_panelAdd : Button = $UI/HBox/Center/VBoxContainer/ScenePopup/PanelContainer/VBoxContainer/HBoxContainer/BTN_panelAdd
 @onready var BTN_panelRemove : Button = $UI/HBox/Center/VBoxContainer/ScenePopup/PanelContainer/VBoxContainer/HBoxContainer/BTN_panelRemove
 @onready var BTN_panelUpdate : Button = $UI/HBox/Center/VBoxContainer/ScenePopup/PanelContainer/VBoxContainer/HBoxContainer/BTN_panelUpdate
+@onready var BTN_panelLoad : Button = $UI/HBox/Center/VBoxContainer/ScenePopup/PanelContainer/VBoxContainer/HBoxContainer/BTN_panelLoad
+@onready var BTN_panelSave : Button = $UI/HBox/Center/VBoxContainer/ScenePopup/PanelContainer/VBoxContainer/HBoxContainer/BTN_panelSave
 
 # Popups
 @onready var POPUP_extrasPop : Control = $UI/HBox/Center/VBoxContainer/ExtraPopup
@@ -50,6 +52,7 @@ extends Node3D
 @onready var SCENE_Manager:SceneManager = $SceneManager
 @onready var UI_BoneMarkers:BoneMarkers = $UI/BoneMarkers
 @onready var REF_panelEntry : Container = $UI/HBox/Center/VBoxContainer/ScenePopup/PanelContainer/VBoxContainer/ScrollContainer/VBoxContainer/panelEntry
+@onready var PANEL_list : Container = $UI/HBox/Center/VBoxContainer/ScenePopup/PanelContainer/VBoxContainer/ScrollContainer/VBoxContainer
 
 # Variables
 const MODE_ICONS := [preload("res://assets/rotate.png"), preload("res://assets/move.png"), preload("res://assets/scale.png")]  # indexed by PoseController.Mode
@@ -77,6 +80,9 @@ class ModelEntry extends RefCounted:
 var _models: Array[ModelEntry] = []
 var _active: ModelEntry  ## the model whose bones are shown and which can be posed
 var _model_counter := 0
+var _panel_counter := 0
+var _panels: Array[Dictionary] = []
+var _selected_panel: Dictionary = {}
 
 func _ready():
 	_setup_ui()
@@ -142,6 +148,14 @@ static func _fmt(x: float) -> String:
 # -----------------| CUSTOM FUNCTIONS |-----------------
 func _setup_ui():
 	## Buttons
+	BTN_panelAdd.pressed.connect(_add_scene_panel)
+	BTN_panelUpdate.pressed.connect(_update_scene_panel)
+	BTN_panelLoad.pressed.connect(_load_scene_panel)
+	BTN_panelRemove.pressed.connect(_remove_scene_panel)
+	BTN_panelSave.disabled = true
+	BTN_panelLoad.disabled = true
+	BTN_panelUpdate.disabled = true
+	BTN_panelRemove.disabled = true
 	BTN_loadModel.pressed.connect(func(): _open_picker(OS.get_name() == "Android"))
 	
 	BTN_sceneModels.get_popup().add_theme_constant_override("icon_max_width", 20)
@@ -309,7 +323,7 @@ func _build_model(data: Dictionary, tex_root: String) -> ModelEntry:
 		material.normal_enabled = false
 		material.cull_mode = BaseMaterial3D.CULL_BACK
 		material.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_OPAQUE_ONLY
-		material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 		material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 		material.roughness = .7
 		if known:
@@ -432,7 +446,167 @@ func _remove_active_model() -> void:
 		_rebuild_models_menu()
 		_set_active_model(_models.back())
 	entry.root.queue_free()  # its meshes, materials and textures go with it (nothing else holds them)
+	_prune_panel_models()
 	_log_perf("removed '%s'" % entry.name)
+
+## A panel owns immutable copies of scene settings and per-model transforms/poses.
+func _capture_scene_panel() -> Dictionary:
+	var models: Array[Dictionary] = []
+	for entry in _models:
+		var bone_states: Array[Dictionary] = []
+		var part_states: Array[Dictionary] = []
+		for i in entry.skeleton.get_bone_count():
+			bone_states.append({
+				"position": entry.skeleton.get_bone_pose_position(i),
+				"rotation": entry.skeleton.get_bone_pose_rotation(i),
+				"scale": entry.skeleton.get_bone_pose_scale(i),
+			})
+		for child in entry.root.get_children():
+			if child is MeshInstance3D:
+				part_states.append({"node": child, "visible": child.visible})
+		models.append({"entry": entry, "transform": entry.root.transform, "bones": bone_states, "parts": part_states})
+	var light_positions: Array[Vector3] = []
+	for light in SCENE_Manager.lights:
+		light_positions.append(light.global_position if is_instance_valid(light) else Vector3.ZERO)
+	return {"scene": SCENE_Manager.capture(), "light_positions": light_positions, "models": models, "active": _active}
+
+func _add_scene_panel() -> void:
+	_panel_counter += 1
+	var panel := _capture_scene_panel()
+	var entry := REF_panelEntry.duplicate() as Container
+	entry.visible = true
+	PANEL_list.add_child(entry)
+	var thumb := entry.get_node("panelThumb") as TextureButton
+	(entry.get_node("panelName") as Label).text = "Panel %d" % _panel_counter
+	entry.mouse_filter = Control.MOUSE_FILTER_PASS
+	entry.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			_select_scene_panel(panel)
+		elif event is InputEventScreenTouch and event.pressed:
+			_select_scene_panel(panel)
+	)
+	thumb.toggle_mode = true
+	thumb.pressed.connect(func(): _select_scene_panel(panel))
+	panel["node"] = entry
+	_panels.append(panel)
+	_select_scene_panel(panel)
+	_refresh_panel_thumbnail(panel)
+
+func _refresh_panel_thumbnail(panel: Dictionary) -> void:
+	# Hide the whole CanvasLayer so the preview contains only the rendered scene.
+	var ui := $UI
+	var was_visible : bool = ui.visible
+	ui.visible = false
+	await get_tree().process_frame
+	var image := get_viewport().get_texture().get_image()
+	ui.visible = was_visible
+	if image != null and not image.is_empty():
+		var thumb := panel.get("node") as Container
+		if is_instance_valid(thumb):
+			(thumb.get_node("panelThumb") as TextureButton).texture_normal = ImageTexture.create_from_image(image)
+
+func _select_scene_panel(panel: Dictionary) -> void:
+	if _selected_panel != panel:
+		_set_panel_highlight(_selected_panel, false)
+	_selected_panel = panel
+	for p in _panels:
+		var node := p.get("node") as Container
+		if is_instance_valid(node):
+			(node.get_node("panelThumb") as TextureButton).set_pressed_no_signal(p == panel)
+	_set_panel_highlight(panel, true)
+	BTN_panelLoad.disabled = false
+	BTN_panelUpdate.disabled = false
+	BTN_panelRemove.disabled = false
+
+func _set_panel_highlight(panel: Dictionary, selected: bool) -> void:
+	var node := panel.get("node") as Container
+	if not is_instance_valid(node):
+		return
+	if not selected:
+		node.remove_theme_stylebox_override("panel")
+		return
+	var style: StyleBox = node.get_theme_stylebox("panel").duplicate()
+	if style is StyleBoxFlat:
+		var flat_style := style as StyleBoxFlat
+		flat_style.border_color = Color(1.0, 0.72, 0.2, 1.0)
+		flat_style.set_border_width_all(4)
+	else:
+		var fallback_style := StyleBoxFlat.new()
+		fallback_style.bg_color = Color(0.12, 0.12, 0.12, 1.0)
+		fallback_style.border_color = Color(1.0, 0.72, 0.2, 1.0)
+		fallback_style.set_border_width_all(4)
+		style = fallback_style
+	node.add_theme_stylebox_override("panel", style)
+
+func _update_scene_panel() -> void:
+	if _selected_panel.is_empty():
+		return
+	_prune_panel_models()
+	var replacement := _capture_scene_panel()
+	replacement["node"] = _selected_panel.get("node")
+	var index := _panels.find(_selected_panel)
+	if index < 0:
+		return
+	_panels[index] = replacement
+	_selected_panel = replacement
+	_refresh_panel_thumbnail(replacement)
+
+func _load_scene_panel() -> void:
+	if _selected_panel.is_empty():
+		return
+	_prune_panel_models()
+	var scene: SceneStates = _selected_panel["scene"]
+	SCENE_Manager.apply(scene)
+	var light_positions: Array = _selected_panel.get("light_positions", [])
+	for i in mini(light_positions.size(), SCENE_Manager.lights.size()):
+		if is_instance_valid(SCENE_Manager.lights[i]):
+			SCENE_Manager.lights[i].global_position = light_positions[i]
+	for saved in _selected_panel["models"]:
+		var entry: ModelEntry = saved["entry"]
+		if not _models.has(entry) or not is_instance_valid(entry.root) or not is_instance_valid(entry.skeleton):
+			continue
+		entry.root.transform = saved["transform"]
+		for part in saved.get("parts", []):
+			var mesh_instance: MeshInstance3D = part["node"]
+			if is_instance_valid(mesh_instance) and mesh_instance.get_parent() == entry.root:
+				mesh_instance.visible = part["visible"]
+		var bones: Array = saved["bones"]
+		for i in mini(bones.size(), entry.skeleton.get_bone_count()):
+			entry.skeleton.set_bone_pose_position(i, bones[i]["position"])
+			entry.skeleton.set_bone_pose_rotation(i, bones[i]["rotation"])
+			entry.skeleton.set_bone_pose_scale(i, bones[i]["scale"])
+	if _models.has(_selected_panel.get("active")):
+		_set_active_model(_selected_panel["active"])
+	_rebuild_parts_popup()
+	UI_BoneMarkers.mark_dirty()
+
+func _remove_scene_panel() -> void:
+	if _selected_panel.is_empty():
+		return
+	var removed := _selected_panel
+	_panels.erase(removed)
+	var node := removed.get("node") as Container
+	if is_instance_valid(node):
+		node.queue_free()
+	_selected_panel = {}
+	if not _panels.is_empty():
+		_select_scene_panel(_panels.back())
+	else:
+		BTN_panelLoad.disabled = true
+		BTN_panelUpdate.disabled = true
+		BTN_panelRemove.disabled = true
+
+## Remove stale model references from every saved panel after a model is deleted.
+func _prune_panel_models() -> void:
+	for panel in _panels:
+		var kept: Array[Dictionary] = []
+		for saved in panel["models"]:
+			var entry: ModelEntry = saved["entry"]
+			if _models.has(entry) and is_instance_valid(entry.root) and is_instance_valid(entry.skeleton):
+				kept.append(saved)
+		panel["models"] = kept
+		if not _models.has(panel.get("active")):
+			panel["active"] = null
 
 func _on_model_menu_pressed(id: int) -> void:
 	if id >= 0 and id < _models.size():

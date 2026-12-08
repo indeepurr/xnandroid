@@ -15,6 +15,7 @@
 [ext_resource type="Script" uid="uid://u1gwob13mook" path="res://src/XNAndroid.PoseController.gd" id="7_lgr22"]
 [ext_resource type="Texture2D" uid="uid://b7rud5fkvybv2" path="res://assets/model.png" id="7_sc1dx"]
 [ext_resource type="Texture2D" uid="uid://beye1fkcrul4a" path="res://assets/mirror.png" id="8_c6i3y"]
+[ext_resource type="Texture2D" uid="uid://b5invp7ukbkal" path="res://assets/settings.png" id="9_3b0ty"]
 [ext_resource type="Texture2D" uid="uid://bm0k6eunr8ao5" path="res://assets/undo.png" id="9_c2ibq"]
 [ext_resource type="Texture2D" uid="uid://p3n8uvclk0fd" path="res://assets/load.png" id="9_devvj"]
 [ext_resource type="Texture2D" uid="uid://coagy0l62a33a" path="res://assets/save.png" id="10_3b0ty"]
@@ -129,8 +130,11 @@ theme_override_styles/panel = SubResource("StyleBoxFlat_0170i")
 propagate_maximum_size = false
 clip_contents = true
 layout_mode = 2
-size_flags_horizontal = 4
 alignment = 1
+
+[node name="Control" type="Control" parent="UI/HBox/Header/HeaderOptions" unique_id=1511703293]
+layout_mode = 2
+size_flags_horizontal = 3
 
 [node name="BTN_loadModel" type="Button" parent="UI/HBox/Header/HeaderOptions" unique_id=1511310105]
 custom_minimum_size = Vector2(0, 4.14)
@@ -153,6 +157,17 @@ theme_override_constants/icon_max_width = 20
 text = "No models loaded"
 icon = ExtResource("7_sc1dx")
 flat = false
+
+[node name="Control2" type="Control" parent="UI/HBox/Header/HeaderOptions" unique_id=1516767856]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="BTN_appSettings" type="Button" parent="UI/HBox/Header/HeaderOptions" unique_id=1443858654]
+custom_minimum_size = Vector2(0, 4.14)
+layout_mode = 2
+theme_override_constants/icon_max_width = 20
+disabled = true
+icon = ExtResource("9_3b0ty")
 
 [node name="TXT_BoneName" type="RichTextLabel" parent="UI/HBox" unique_id=115128700]
 layout_mode = 2
@@ -216,6 +231,7 @@ theme_override_font_sizes/font_size = 13
 text_overrun_behavior = 3
 
 [node name="ScenePopup" type="Control" parent="UI/HBox/Center/VBoxContainer" unique_id=701219817]
+visible = false
 layout_mode = 2
 
 [node name="PanelContainer" type="PanelContainer" parent="UI/HBox/Center/VBoxContainer/ScenePopup" unique_id=119209758]
@@ -485,13 +501,14 @@ layout_mode = 2
 size_flags_vertical = 3
 
 [node name="CenterContainer" type="CenterContainer" parent="UI/HBox/Center" unique_id=92476385]
+visible = false
 custom_maximum_size = Vector2(53, -1)
 layout_mode = 1
 anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
 offset_top = -281.0
-offset_right = 167.0
+offset_right = 53.0
 grow_vertical = 0
 mouse_filter = 0
 
@@ -583,6 +600,7 @@ icon = ExtResource("10_j4qnp")
 icon_alignment = 1
 
 [node name="CenterContainer2" type="CenterContainer" parent="UI/HBox/Center" unique_id=1472790766]
+visible = false
 layout_mode = 1
 anchors_preset = 3
 anchor_left = 1.0
