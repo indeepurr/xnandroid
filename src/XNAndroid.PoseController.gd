@@ -32,7 +32,7 @@ enum Mode { ROTATE, MOVE, SCALE }
 
 @export_group("Steps")
 @export var rotate_step_deg: float = 5.0  ## degrees per step
-@export var move_step: float = 0.01  ## world units per step
+@export var move_step: float = 0.001  ## world units per step
 @export var scale_step: float = 0.05  ## added to the scale per step (1.0 -> 1.05 -> 1.10 ...)
 @export var drag_px_per_step: float = 12.0  ## pixels of drag needed for one step (all three modes)
 @export_group("")

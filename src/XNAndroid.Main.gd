@@ -71,6 +71,8 @@ const TRUST_GROUP_ALPHA := true  ## transparency follows the mesh's render group
 ## Everything that belongs to ONE model in the scene.
 class ModelEntry extends RefCounted:
 	var name: String  ## shown in the models menu: the folder the .xps was in
+	var model_path: String
+	var texture_root: String
 	var root: Node3D  ## the model's scene node (moving / rotating / scaling it moves the whole model)
 	var skeleton: Skeleton3D
 	var spawn_transform := Transform3D.IDENTITY  ## where it was placed; resetting the model's node goes back here
@@ -83,6 +85,8 @@ var _model_counter := 0
 var _panel_counter := 0
 var _panels: Array[Dictionary] = []
 var _selected_panel: Dictionary = {}
+var _last_panel_tap: Dictionary = {}
+var _last_panel_tap_ms := 0
 
 func _ready():
 	_setup_ui()
@@ -150,10 +154,12 @@ func _setup_ui():
 	## Buttons
 	BTN_panelAdd.pressed.connect(_add_scene_panel)
 	BTN_panelUpdate.pressed.connect(_update_scene_panel)
-	BTN_panelLoad.pressed.connect(_load_scene_panel)
+	BTN_panelLoad.pressed.connect(_open_scene_file_picker.bind(false))
+	BTN_panelSave.pressed.connect(_open_scene_file_picker.bind(true))
 	BTN_panelRemove.pressed.connect(_remove_scene_panel)
-	BTN_panelSave.disabled = true
-	BTN_panelLoad.disabled = true
+	BTN_panelSave.disabled = false
+	BTN_panelLoad.disabled = false
+	BTN_panelAdd.disabled = true
 	BTN_panelUpdate.disabled = true
 	BTN_panelRemove.disabled = true
 	BTN_loadModel.pressed.connect(func(): _open_picker(OS.get_name() == "Android"))
@@ -270,11 +276,12 @@ func _on_file_selected(path: String, tex_root: String = "") -> void:
 		print( parser.last_error )
 		return
 	
-	_add_model(data, tex_root if not tex_root.is_empty() else path.get_base_dir())
+	var root := tex_root if not tex_root.is_empty() else path.get_base_dir()
+	_add_model(data, root, path)
 
 ## Builds a model from parsed data, puts it in the scene and makes it the active one.
-func _add_model(data: Dictionary, tex_root: String) -> ModelEntry:
-	var entry := _build_model(data, tex_root)
+func _add_model(data: Dictionary, tex_root: String, model_path := "") -> ModelEntry:
+	var entry := _build_model(data, tex_root, model_path)
 	add_child(entry.root)
 	_place_model(entry)
 	_models.append(entry)
@@ -283,9 +290,11 @@ func _add_model(data: Dictionary, tex_root: String) -> ModelEntry:
 	_log_perf("added '%s'" % entry.name)
 	return entry
 
-func _build_model(data: Dictionary, tex_root: String) -> ModelEntry:
+func _build_model(data: Dictionary, tex_root: String, model_path := "") -> ModelEntry:
 	var entry := ModelEntry.new()
 	_model_counter += 1
+	entry.model_path = model_path
+	entry.texture_root = tex_root
 	entry.name = _unique_model_name(_folder_name(tex_root))
 	entry.root = Node3D.new()
 	entry.root.name = "Model_%d" % _model_counter
@@ -473,24 +482,46 @@ func _capture_scene_panel() -> Dictionary:
 func _add_scene_panel() -> void:
 	_panel_counter += 1
 	var panel := _capture_scene_panel()
-	var entry := REF_panelEntry.duplicate() as Container
-	entry.visible = true
-	PANEL_list.add_child(entry)
-	var thumb := entry.get_node("panelThumb") as TextureButton
-	(entry.get_node("panelName") as Label).text = "Panel %d" % _panel_counter
-	entry.mouse_filter = Control.MOUSE_FILTER_PASS
-	entry.gui_input.connect(func(event: InputEvent):
-		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-			_select_scene_panel(panel)
-		elif event is InputEventScreenTouch and event.pressed:
-			_select_scene_panel(panel)
-	)
-	thumb.toggle_mode = true
-	thumb.pressed.connect(func(): _select_scene_panel(panel))
+	var entry := _create_panel_entry(panel, "Panel %d" % _panel_counter)
 	panel["node"] = entry
 	_panels.append(panel)
 	_select_scene_panel(panel)
 	_refresh_panel_thumbnail(panel)
+
+func _create_panel_entry(panel: Dictionary, panel_name: String) -> Container:
+	var entry := REF_panelEntry.duplicate() as Container
+	entry.visible = true
+	PANEL_list.add_child(entry)
+	(entry.get_node("panelName") as Label).text = panel_name
+	entry.mouse_filter = Control.MOUSE_FILTER_PASS
+	entry.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			if event.double_click:
+				_apply_scene_panel(panel)
+			else:
+				_select_scene_panel(panel)
+		elif event is InputEventScreenTouch and event.pressed:
+			_select_scene_panel(panel)
+	)
+	var thumb := entry.get_node("panelThumb") as TextureButton
+	thumb.toggle_mode = true
+	thumb.pressed.connect(func(): _on_panel_thumb_pressed(panel))
+	thumb.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and event.double_click:
+			_apply_scene_panel(panel)
+	)
+	return entry
+
+func _on_panel_thumb_pressed(panel: Dictionary) -> void:
+	var now := Time.get_ticks_msec()
+	if _last_panel_tap == panel and now - _last_panel_tap_ms <= 400:
+		_apply_scene_panel(panel)
+		_last_panel_tap = {}
+		_last_panel_tap_ms = 0
+	else:
+		_select_scene_panel(panel)
+		_last_panel_tap = panel
+		_last_panel_tap_ms = now
 
 func _refresh_panel_thumbnail(panel: Dictionary) -> void:
 	# Hide the whole CanvasLayer so the preview contains only the rendered scene.
@@ -515,6 +546,7 @@ func _select_scene_panel(panel: Dictionary) -> void:
 			(node.get_node("panelThumb") as TextureButton).set_pressed_no_signal(p == panel)
 	_set_panel_highlight(panel, true)
 	BTN_panelLoad.disabled = false
+	BTN_panelAdd.disabled = false
 	BTN_panelUpdate.disabled = false
 	BTN_panelRemove.disabled = false
 
@@ -551,34 +583,11 @@ func _update_scene_panel() -> void:
 	_selected_panel = replacement
 	_refresh_panel_thumbnail(replacement)
 
-func _load_scene_panel() -> void:
-	if _selected_panel.is_empty():
+func _apply_scene_panel(panel: Dictionary) -> void:
+	if panel.is_empty():
 		return
 	_prune_panel_models()
-	var scene: SceneStates = _selected_panel["scene"]
-	SCENE_Manager.apply(scene)
-	var light_positions: Array = _selected_panel.get("light_positions", [])
-	for i in mini(light_positions.size(), SCENE_Manager.lights.size()):
-		if is_instance_valid(SCENE_Manager.lights[i]):
-			SCENE_Manager.lights[i].global_position = light_positions[i]
-	for saved in _selected_panel["models"]:
-		var entry: ModelEntry = saved["entry"]
-		if not _models.has(entry) or not is_instance_valid(entry.root) or not is_instance_valid(entry.skeleton):
-			continue
-		entry.root.transform = saved["transform"]
-		for part in saved.get("parts", []):
-			var mesh_instance: MeshInstance3D = part["node"]
-			if is_instance_valid(mesh_instance) and mesh_instance.get_parent() == entry.root:
-				mesh_instance.visible = part["visible"]
-		var bones: Array = saved["bones"]
-		for i in mini(bones.size(), entry.skeleton.get_bone_count()):
-			entry.skeleton.set_bone_pose_position(i, bones[i]["position"])
-			entry.skeleton.set_bone_pose_rotation(i, bones[i]["rotation"])
-			entry.skeleton.set_bone_pose_scale(i, bones[i]["scale"])
-	if _models.has(_selected_panel.get("active")):
-		_set_active_model(_selected_panel["active"])
-	_rebuild_parts_popup()
-	UI_BoneMarkers.mark_dirty()
+	_apply_scene_snapshot(panel)
 
 func _remove_scene_panel() -> void:
 	if _selected_panel.is_empty():
@@ -592,7 +601,6 @@ func _remove_scene_panel() -> void:
 	if not _panels.is_empty():
 		_select_scene_panel(_panels.back())
 	else:
-		BTN_panelLoad.disabled = true
 		BTN_panelUpdate.disabled = true
 		BTN_panelRemove.disabled = true
 
@@ -607,6 +615,325 @@ func _prune_panel_models() -> void:
 		panel["models"] = kept
 		if not _models.has(panel.get("active")):
 			panel["active"] = null
+
+func _open_scene_file_picker(save_file: bool) -> void:
+	var title := "Save XNAndroid scene" if save_file else "Load XNAndroid scene"
+	var default_name := "Scene.xscene" if save_file else ""
+	var filters := PackedStringArray(["*.xscene ; XNAndroid Scene ; application/json"])
+	if OS.get_name() == "Android":
+		DisplayServer.file_dialog_show(
+			title, "", default_name, false,
+			DisplayServer.FILE_DIALOG_MODE_SAVE_FILE if save_file else DisplayServer.FILE_DIALOG_MODE_OPEN_FILE,
+			filters,
+			func(ok: bool, paths: PackedStringArray, _filter: int):
+				if ok and not paths.is_empty():
+					_on_scene_file_selected(paths[0], save_file)
+		)
+		return
+
+	var fd := FileDialog.new()
+	fd.file_mode = FileDialog.FILE_MODE_SAVE_FILE if save_file else FileDialog.FILE_MODE_OPEN_FILE
+	fd.access = FileDialog.ACCESS_FILESYSTEM
+	fd.use_native_dialog = true
+	fd.filters = filters
+	fd.current_file = default_name
+	fd.title = title
+	add_child(fd)
+	fd.file_selected.connect(func(path: String): _on_scene_file_selected(path, save_file))
+	fd.canceled.connect(func(): fd.queue_free())
+	fd.popup_centered()
+
+func _on_scene_file_selected(path: String, save_file: bool) -> void:
+	_free_file_dialogs()
+	if save_file:
+		_save_scene_file(path)
+	else:
+		_load_scene_file(path)
+
+func _save_scene_file(path: String) -> void:
+	_prune_panel_models()
+	var model_assets: Array[Dictionary] = []
+	for entry in _models:
+		if entry.model_path.is_empty():
+			push_error("Cannot save scene: model '%s' has no source path." % entry.name)
+			return
+		model_assets.append({"path": entry.model_path, "texture_root": entry.texture_root, "name": entry.name})
+
+	var saved_panels: Array[Dictionary] = []
+	for panel in _panels:
+		var panel_node := panel.get("node") as Container
+		if not is_instance_valid(panel_node):
+			continue
+		var thumb := panel_node.get_node("panelThumb") as TextureButton
+		var thumbnail := ""
+		if thumb.texture_normal != null:
+			var image := thumb.texture_normal.get_image()
+			if image != null and not image.is_empty():
+				thumbnail = Marshalls.raw_to_base64(image.save_png_to_buffer())
+		saved_panels.append({
+			"name": (panel_node.get_node("panelName") as Label).text,
+			"state": _serialize_panel_snapshot(panel),
+			"thumbnail_png": thumbnail,
+		})
+
+	var file_data := {
+		"format": "XNAndroid.Scene",
+		"version": 1,
+		"models": model_assets,
+		"scene": SCENE_Manager.capture().to_dict(),
+		"state": _serialize_panel_snapshot(_capture_scene_panel()),
+		"panels": saved_panels,
+		"panel_counter": _panel_counter,
+	}
+	var output_path := path
+	if not output_path.begins_with("content://") and output_path.get_extension().to_lower() != "xscene":
+		output_path += ".xscene"
+	var file := FileAccess.open(output_path, FileAccess.WRITE)
+	if file == null:
+		push_error("Couldn't save scene file '%s' (error %d)." % [output_path, FileAccess.get_open_error()])
+		return
+	file.store_string(JSON.stringify(file_data, "\t"))
+	file.close()
+	print("Saved scene: ", output_path)
+
+func _serialize_panel_snapshot(snapshot: Dictionary) -> Dictionary:
+	var saved_models: Array[Dictionary] = []
+	for model_state in snapshot.get("models", []):
+		var entry: ModelEntry = model_state["entry"]
+		var model_index := _models.find(entry)
+		if model_index < 0:
+			continue
+		var saved_bones: Array[Dictionary] = []
+		for bone in model_state["bones"]:
+			saved_bones.append({
+				"position": _vec3_to_data(bone["position"]),
+				"rotation": _quat_to_data(bone["rotation"]),
+				"scale": _vec3_to_data(bone["scale"]),
+			})
+		var saved_parts: Array[bool] = []
+		for part in model_state.get("parts", []):
+			saved_parts.append(bool(part.get("visible", true)))
+		saved_models.append({
+			"model": model_index,
+			"transform": _transform_to_data(model_state["transform"]),
+			"bones": saved_bones,
+			"parts": saved_parts,
+		})
+	var positions: Array = []
+	for light_position in snapshot.get("light_positions", []):
+		positions.append(_vec3_to_data(light_position))
+	var active: ModelEntry = snapshot.get("active")
+	return {
+		"scene": (snapshot["scene"] as SceneStates).to_dict(),
+		"light_positions": positions,
+		"models": saved_models,
+		"active_model": _models.find(active) if active != null else -1,
+	}
+
+func _deserialize_panel_snapshot(data: Dictionary, entries: Array[ModelEntry]) -> Dictionary:
+	var scene_data: Variant = data.get("scene", {})
+	var scene := SceneStates.from_dict(scene_data if scene_data is Dictionary else {})
+	var light_positions: Array[Vector3] = []
+	var raw_positions: Variant = data.get("light_positions", [])
+	if raw_positions is Array:
+		for value in raw_positions:
+			light_positions.append(_vec3_from_data(value))
+	var model_states: Array[Dictionary] = []
+	var raw_models: Variant = data.get("models", [])
+	if raw_models is Array:
+		for raw_state in raw_models:
+			if not raw_state is Dictionary:
+				continue
+			var index := int(raw_state.get("model", -1))
+			if index < 0 or index >= entries.size():
+				continue
+			var entry := entries[index]
+			var bones: Array[Dictionary] = []
+			var raw_bones: Variant = raw_state.get("bones", [])
+			if raw_bones is Array:
+				for raw_bone in raw_bones:
+					if raw_bone is Dictionary:
+						bones.append({
+							"position": _vec3_from_data(raw_bone.get("position", [])),
+							"rotation": _quat_from_data(raw_bone.get("rotation", [])),
+							"scale": _vec3_from_data(raw_bone.get("scale", [1, 1, 1]), Vector3.ONE),
+						})
+			var parts: Array[Dictionary] = []
+			var mesh_index := 0
+			var raw_parts: Variant = raw_state.get("parts", [])
+			for child in entry.root.get_children():
+				if child is MeshInstance3D:
+					var is_visible := true
+					if raw_parts is Array and mesh_index < raw_parts.size():
+						is_visible = bool(raw_parts[mesh_index])
+					parts.append({"node": child, "visible": is_visible})
+					mesh_index += 1
+			model_states.append({
+				"entry": entry,
+				"transform": _transform_from_data(raw_state.get("transform", {})),
+				"bones": bones,
+				"parts": parts,
+			})
+	var active_index := int(data.get("active_model", -1))
+	return {
+		"scene": scene,
+		"light_positions": light_positions,
+		"models": model_states,
+		"active": entries[active_index] if active_index >= 0 and active_index < entries.size() else null,
+	}
+
+func _vec3_to_data(value: Vector3) -> Array:
+	return [value.x, value.y, value.z]
+
+func _vec3_from_data(value: Variant, fallback := Vector3.ZERO) -> Vector3:
+	if value is Array and value.size() == 3:
+		return Vector3(float(value[0]), float(value[1]), float(value[2]))
+	return fallback
+
+func _quat_to_data(value: Quaternion) -> Array:
+	return [value.x, value.y, value.z, value.w]
+
+func _quat_from_data(value: Variant) -> Quaternion:
+	if value is Array and value.size() == 4:
+		return Quaternion(float(value[0]), float(value[1]), float(value[2]), float(value[3])).normalized()
+	return Quaternion.IDENTITY
+
+func _transform_to_data(value: Transform3D) -> Dictionary:
+	return {
+		"position": _vec3_to_data(value.origin),
+		"rotation": _quat_to_data(value.basis.get_rotation_quaternion()),
+		"scale": _vec3_to_data(value.basis.get_scale()),
+	}
+
+func _transform_from_data(value: Variant) -> Transform3D:
+	if not value is Dictionary:
+		return Transform3D.IDENTITY
+	var origin := _vec3_from_data(value.get("position", []))
+	var rotation := _quat_from_data(value.get("rotation", []))
+	var scale := _vec3_from_data(value.get("scale", [1, 1, 1]), Vector3.ONE)
+	return Transform3D(Basis(rotation).scaled(scale), origin)
+
+func _load_scene_file(path: String) -> void:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		push_error("Couldn't read scene file '%s' (error %d)." % [path, FileAccess.get_open_error()])
+		return
+	var json := JSON.new()
+	var parse_error := json.parse(file.get_as_text())
+	file.close()
+	if parse_error != OK or not (json.data is Dictionary):
+		push_error("The selected file is not valid JSON scene data.")
+		return
+	var file_data: Dictionary = json.data
+	if not _validate_scene_file(file_data):
+		push_error("The selected file is not a supported XNAndroid scene.")
+		return
+
+	# Parse every model before clearing the live scene, so a broken model path doesn't leave a partial load.
+	var parsed_models: Array[Dictionary] = []
+	var parser := XPSParser.new()
+	for asset in file_data["models"]:
+		var model_data := parser.parse(asset["path"])
+		if model_data.is_empty():
+			push_error("Couldn't load model '%s': %s" % [asset["path"], parser.last_error])
+			return
+		parsed_models.append(model_data)
+
+	_clear_scene_for_file_load()
+	var loaded_entries: Array[ModelEntry] = []
+	for i in parsed_models.size():
+		var asset: Dictionary = file_data["models"][i]
+		var tex_root: String = asset.get("texture_root", "")
+		if tex_root.is_empty():
+			tex_root = asset["path"].get_base_dir()
+		var entry := _add_model(parsed_models[i], tex_root, asset["path"])
+		var saved_name := str(asset.get("name", ""))
+		if not saved_name.is_empty():
+			entry.name = saved_name
+		loaded_entries.append(entry)
+	_rebuild_models_menu()
+
+	var base_state := _deserialize_panel_snapshot(file_data["state"], loaded_entries)
+	_apply_scene_snapshot(base_state)
+	var raw_panels: Array = file_data["panels"]
+	for raw_panel in raw_panels:
+		var panel_state := _deserialize_panel_snapshot(raw_panel["state"], loaded_entries)
+		var panel_name := str(raw_panel.get("name", "Panel %d" % (_panels.size() + 1)))
+		var panel_node := _create_panel_entry(panel_state, panel_name)
+		panel_state["node"] = panel_node
+		_panels.append(panel_state)
+		var thumbnail_data := str(raw_panel.get("thumbnail_png", ""))
+		if not thumbnail_data.is_empty():
+			var png := Marshalls.base64_to_raw(thumbnail_data)
+			var image := Image.new()
+			if image.load_png_from_buffer(png) == OK:
+				(panel_node.get_node("panelThumb") as TextureButton).texture_normal = ImageTexture.create_from_image(image)
+	_panel_counter = maxi(int(file_data.get("panel_counter", _panels.size())), _panels.size())
+	if not _panels.is_empty():
+		_select_scene_panel(_panels.back())
+	print("Loaded scene: ", path)
+
+func _validate_scene_file(data: Dictionary) -> bool:
+	if data.get("format") != "XNAndroid.Scene" or int(data.get("version", -1)) != 1:
+		return false
+	var assets: Variant = data.get("models")
+	var base_state: Variant = data.get("state")
+	var panels: Variant = data.get("panels")
+	if not (assets is Array) or assets.size() > MAX_MODELS or not (base_state is Dictionary) or not (panels is Array):
+		return false
+	if not (base_state.get("models", []) is Array):
+		return false
+	for asset in assets:
+		if not (asset is Dictionary) or not (asset.get("path", "") is String) or str(asset.get("path", "")).is_empty():
+			return false
+	for panel in panels:
+		if not (panel is Dictionary) or not (panel.get("state", null) is Dictionary) or not (panel["state"].get("models", []) is Array):
+			return false
+	return true
+
+func _clear_scene_for_file_load() -> void:
+	for entry in _models:
+		if is_instance_valid(entry.root):
+			entry.root.queue_free()
+	_models.clear()
+	_model_counter = 0
+	_active = null
+	POSE_Controller.clear()
+	UI_BoneMarkers.clear()
+	for panel in _panels:
+		var panel_node := panel.get("node") as Container
+		if is_instance_valid(panel_node):
+			panel_node.queue_free()
+	_panels.clear()
+	_selected_panel = {}
+	_panel_counter = 0
+	_rebuild_models_menu()
+	_rebuild_parts_popup()
+	_refresh_model_ui()
+
+func _apply_scene_snapshot(snapshot: Dictionary) -> void:
+	var scene: SceneStates = snapshot["scene"]
+	SCENE_Manager.apply(scene)
+	for i in mini(snapshot["light_positions"].size(), SCENE_Manager.lights.size()):
+		if is_instance_valid(SCENE_Manager.lights[i]):
+			SCENE_Manager.lights[i].global_position = snapshot["light_positions"][i]
+	for saved in snapshot["models"]:
+		var entry: ModelEntry = saved["entry"]
+		if not _models.has(entry) or not is_instance_valid(entry.root) or not is_instance_valid(entry.skeleton):
+			continue
+		entry.root.transform = saved["transform"]
+		for part in saved["parts"]:
+			var mesh_instance: MeshInstance3D = part["node"]
+			if is_instance_valid(mesh_instance) and mesh_instance.get_parent() == entry.root:
+				mesh_instance.visible = part["visible"]
+		for i in mini(saved["bones"].size(), entry.skeleton.get_bone_count()):
+			entry.skeleton.set_bone_pose_position(i, saved["bones"][i]["position"])
+			entry.skeleton.set_bone_pose_rotation(i, saved["bones"][i]["rotation"])
+			entry.skeleton.set_bone_pose_scale(i, saved["bones"][i]["scale"])
+	if _models.has(snapshot.get("active")):
+		_set_active_model(snapshot["active"])
+	_rebuild_parts_popup()
+	UI_BoneMarkers.mark_dirty()
 
 func _on_model_menu_pressed(id: int) -> void:
 	if id >= 0 and id < _models.size():
@@ -650,7 +977,7 @@ func _refresh_model_ui() -> void:
 	BTN_sceneModels.disabled = not has
 	BTN_sceneModels.text = _short(_active.name) if has else "No models loaded"
 	BTN_sceneLights.disabled = not has
-	BTN_sceneStuff.disabled = not has
+	# BTN_sceneStuff.disabled = not has
 	BTN_extrasModel.disabled = not has
 	BTN_boneMode.disabled = not has
 	for btn in _axis_buttons:

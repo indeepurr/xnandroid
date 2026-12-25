@@ -54,14 +54,17 @@ metadata/_custom_type_script = "uid://cphqa3c6havuj"
 [node name="Front Sun" type="DirectionalLight3D" parent="Lighting" unique_id=851483179]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 10, 0)
 light_energy = 0.25
-directional_shadow_mode = 0
+light_cull_mask = 4294443007
 sky_mode = 1
+directional_shadow_mode = 0
 
 [node name="Back Sun" type="DirectionalLight3D" parent="Lighting" unique_id=188954299]
 transform = Transform3D(1, 0, 0, 0, -1, -8.742278e-08, 0, 8.742278e-08, -1, 0, 0, 0)
 light_energy = 0.25
-directional_shadow_mode = 0
+light_cull_mask = 4294443007
 sky_mode = 1
+directional_shadow_mode = 0
+directional_shadow_blend_splits = true
 
 [node name="CamRig" type="Node3D" parent="." unique_id=947991568 node_paths=PackedStringArray("camera", "pose")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1)
@@ -73,10 +76,12 @@ pan_speed = 0.002
 [node name="Camera3D" type="Camera3D" parent="CamRig" unique_id=831956340]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 2)
 environment = SubResource("Environment_r0du0")
-fov = 35.0
+fov = 45.0
+near = 0.01
 
 [node name="Floor" type="MeshInstance3D" parent="." unique_id=1932328247]
 transform = Transform3D(10, 0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0)
+layers = 524288
 material_override = SubResource("StandardMaterial3D_77882")
 mesh = SubResource("PlaneMesh_0170i")
 
@@ -231,7 +236,6 @@ theme_override_font_sizes/font_size = 13
 text_overrun_behavior = 3
 
 [node name="ScenePopup" type="Control" parent="UI/HBox/Center/VBoxContainer" unique_id=701219817]
-visible = false
 layout_mode = 2
 
 [node name="PanelContainer" type="PanelContainer" parent="UI/HBox/Center/VBoxContainer/ScenePopup" unique_id=119209758]
@@ -274,6 +278,7 @@ icon = ExtResource("10_3b0ty")
 custom_minimum_size = Vector2(0, 4.14)
 layout_mode = 2
 theme_override_constants/icon_max_width = 20
+disabled = true
 text = "Add"
 icon = ExtResource("1_glv2v")
 
@@ -501,7 +506,6 @@ layout_mode = 2
 size_flags_vertical = 3
 
 [node name="CenterContainer" type="CenterContainer" parent="UI/HBox/Center" unique_id=92476385]
-visible = false
 custom_maximum_size = Vector2(53, -1)
 layout_mode = 1
 anchors_preset = 2
@@ -600,7 +604,6 @@ icon = ExtResource("10_j4qnp")
 icon_alignment = 1
 
 [node name="CenterContainer2" type="CenterContainer" parent="UI/HBox/Center" unique_id=1472790766]
-visible = false
 layout_mode = 1
 anchors_preset = 3
 anchor_left = 1.0
@@ -650,7 +653,6 @@ alignment = 1
 custom_minimum_size = Vector2(0, 4.14)
 layout_mode = 2
 theme_override_constants/icon_max_width = 20
-disabled = true
 text = "Scene"
 icon = ExtResource("6_wkp8b")
 
